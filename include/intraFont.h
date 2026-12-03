@@ -291,6 +291,7 @@ void intraFontSetAltFont(intraFont *font, intraFont *altFont);
  * @returns The x position after the last char
  */
 float intraFontPrintUCS2        (intraFont *font, float x, float y, const unsigned short *text);
+float intraFontPrintUCS2Shadow  (intraFont *font, float x, float y, const unsigned short *text);
 float intraFontPrintUCS2Ex      (intraFont *font, float x, float y, const unsigned short *text, int length);
 float intraFontPrintColumnUCS2  (intraFont *font, float x, float y, float width, const unsigned short *text);
 float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float width, const unsigned short *text, int length);
@@ -313,6 +314,7 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float width,
  * @returns The x position after the last char
  */
 float intraFontPrint        (intraFont *font, float x, float y, const char *text);
+float intraFontPrintShadow  (intraFont *font, float x, float y, const char *text);
 float intraFontPrintEx      (intraFont *font, float x, float y, const char *text, int length);
 float intraFontPrintColumn  (intraFont *font, float x, float y, float width, const char *text);
 float intraFontPrintColumnEx(intraFont *font, float x, float y, float width, const char *text, int length);
@@ -335,6 +337,7 @@ float intraFontPrintColumnEx(intraFont *font, float x, float y, float width, con
  * @returns The x position after the last char
  */
 float intraFontPrintf        (intraFont *font, float x, float y, const char *text, ...);
+float intraFontPrintfShadow  (intraFont *font, float x, float y, const char *text, ...);
 //the following functions might be implemented in a future version of intraFont
 //float intraFontPrintfEx      (intraFont *font, float x, float y, const char *text, int length, ...);
 //float intraFontPrintfColumn  (intraFont *font, float x, float y, float width, const char *text, ...);
@@ -367,6 +370,9 @@ float intraFontMeasureTextEx(intraFont *font, const char *text, int length);
  */
 float intraFontMeasureTextUCS2  (intraFont *font, const unsigned short *text); 
 float intraFontMeasureTextUCS2Ex(intraFont *font, const unsigned short *text, int length); 
+
+unsigned short intraFontGetID(intraFont *font, unsigned short ucs);
+unsigned short intraFontSJIS2UCS2(unsigned char **text);
 
 /** @} */
 

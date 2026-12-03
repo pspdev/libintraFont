@@ -1141,6 +1141,11 @@ void intraFontSetAltFont(intraFont *font, intraFont *altFont)
 	font->altFont = altFont;
 }
 
+static float intraFontPrintColumnUCS2ExInternal(intraFont *font, float x, float y,
+	float column, const cccUCS2 *text, int length, int shadow_only);
+static float intraFontPrintColumnExInternal(intraFont *font, float x, float y,
+	float column, const char *text, int length, int shadow_only);
+
 float intraFontPrintf(intraFont *font, float x, float y, const char *text, ...)
 {
 	if (!font)
@@ -1155,6 +1160,28 @@ float intraFontPrintf(intraFont *font, float x, float y, const char *text, ...)
 	buffer[255] = 0;
 
 	return intraFontPrint(font, x, y, buffer);
+}
+
+float intraFontPrintfShadow(intraFont *font, float x, float y, const char *text, ...)
+{
+	if (!font || !text)
+		return x;
+	char buffer[256];
+	va_list ap;
+	va_start(ap, text);
+	vsnprintf(buffer, sizeof(buffer), text, ap);
+	va_end(ap);
+	buffer[sizeof(buffer) - 1] = 0;
+	return intraFontPrintShadow(font, x, y, buffer);
+}
+
+float intraFontPrintShadow(intraFont *font, float x, float y, const char *text)
+{
+	if (!font || !text)
+		return x;
+	int length = ((font->options & PGF_STRING_MASK) == INTRAFONT_STRING_SJIS)
+		? cccStrlen((const cccCode *)text) : cccStrlenCode((const cccCode *)text, font->options / 0x00010000);
+	return intraFontPrintColumnExInternal(font, x, y, 0.0f, text, length, 1);
 }
 
 float intraFontPrint(intraFont *font, float x, float y, const char *text)
@@ -1180,6 +1207,11 @@ float intraFontPrintColumn(intraFont *font, float x, float y, float column, cons
 
 float intraFontPrintColumnEx(intraFont *font, float x, float y, float column, const char *text, int length)
 {
+	return intraFontPrintColumnExInternal(font, x, y, column, text, length, 0);
+}
+
+static float intraFontPrintColumnExInternal(intraFont *font, float x, float y, float column, const char *text, int length, int shadow_only)
+{
 	if (!text || length <= 0 || !font)
 		return x;
 
@@ -1194,7 +1226,15 @@ float intraFontPrintColumnEx(intraFont *font, float x, float y, float column, co
 		return x;
 
 	//->UCS2 conversion
-	length = cccCodetoUCS2(ucs2_text, length, (cccCode *)text, font->options / 0x00010000);
+	if (shadow_only && (font->options & PGF_STRING_MASK) == INTRAFONT_STRING_SJIS) {
+		unsigned char *next = (unsigned char *)text;
+		int converted = 0;
+		while (*next && converted < length)
+			ucs2_text[converted++] = intraFontSJIS2UCS2(&next);
+		length = converted;
+	} else {
+		length = cccCodetoUCS2(ucs2_text, length, (cccCode *)text, font->options / 0x00010000);
+	}
 
 	//for scrolling: if text contains '\n', replace with spaces
 	int i;
@@ -1209,7 +1249,7 @@ float intraFontPrintColumnEx(intraFont *font, float x, float y, float column, co
 
 	if (column >= 0)
 	{
-		x = intraFontPrintColumnUCS2Ex(font, x, y, column, ucs2_text, length);
+		x = intraFontPrintColumnUCS2ExInternal(font, x, y, column, ucs2_text, length, shadow_only);
 	}
 	else
 	{															 //negative column prevents from drawing -> measure text
@@ -1228,6 +1268,11 @@ float intraFontPrintUCS2(intraFont *font, float x, float y, const cccUCS2 *text)
 	return intraFontPrintColumnUCS2Ex(font, x, y, 0.0f, text, cccStrlenUCS2(text));
 }
 
+float intraFontPrintUCS2Shadow(intraFont *font, float x, float y, const cccUCS2 *text)
+{
+	return intraFontPrintColumnUCS2ExInternal(font, x, y, 0.0f, text, cccStrlenUCS2(text), 1);
+}
+
 float intraFontPrintUCS2Ex(intraFont *font, float x, float y, const cccUCS2 *text, int length)
 {
 	return intraFontPrintColumnUCS2Ex(font, x, y, 0.0f, text, length);
@@ -1241,7 +1286,7 @@ float intraFontPrintColumnUCS2(intraFont *font, float x, float y, float column, 
 }
 
 #ifdef PSP
-float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column, const cccUCS2 *text, int length)
+static float intraFontPrintColumnUCS2ExInternal(intraFont *font, float x, float y, float column, const cccUCS2 *text, int length, int shadow_only)
 {
 	if (!text || length <= 0 || !font)
 		return x;
@@ -1259,7 +1304,7 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 					return x;
 				for (i = 0; i < length; i++)
 					ucs2_text[i] = (text[i] == '\n') ? ' ' : text[i];
-				x = intraFontPrintColumnUCS2Ex(font, x, y, column, ucs2_text, length);
+				x = intraFontPrintColumnUCS2ExInternal(font, x, y, column, ucs2_text, length, shadow_only);
 				free(ucs2_text);
 				return x;
 			}
@@ -1267,6 +1312,7 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 	}
 
 	unsigned int color = font->color, shadowColor = font->shadowColor;
+	int draw_shadow = shadow_only || (shadowColor & 0xFF000000);
 	float glyphscale = font->size;
 	float width = 0.f, height = font->advancey * glyphscale / 4.0;
 	float left = x, top = y - 2 * height;
@@ -1283,7 +1329,7 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 	fontVertex *v, *v0, *v1, *v2, *v3, *v4, *v5, *s0, *s1, *s2, *s3, *s4, *s5;
 
 	//count number of glyphs to draw and cache BMPs
-	int j, n_glyphs, last_n_glyphs, n_sglyphs, changed, count = 0;
+	int j, n_glyphs, last_n_glyphs, n_sglyphs, changed, texture_changed = 0, count = 0;
 	unsigned short char_id, subucs2, glyph_id, glyph_ptr, shadowGlyph_ptr;
 	do
 	{
@@ -1331,11 +1377,15 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 
 					if (n_glyphs > last_n_glyphs)
 					{
-						n_sglyphs++; //shadow
-						if (!(font->shadowGlyph[font->glyph[char_id].shadowID].flags & PGF_CACHED))
+						unsigned short shadow_id = font->glyph[char_id].shadowID;
+						if (draw_shadow && font->shadowGlyph && shadow_id < font->n_shadows && font->shadowscale)
 						{
-							if (intraFontGetBMP(font, font->glyph[char_id].shadowID, PGF_SHADOWGLYPH))
-								changed = 1;
+							n_sglyphs++;
+							if (!(font->shadowGlyph[shadow_id].flags & PGF_CACHED))
+							{
+								if (intraFontGetBMP(font, shadow_id, PGF_SHADOWGLYPH))
+									changed = 1;
+							}
 						}
 						last_n_glyphs = n_glyphs;
 					}
@@ -1348,15 +1398,19 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 						if (intraFontGetBMP(font, char_id, PGF_CHARGLYPH))
 							changed = 1;
 					}
-					n_sglyphs++; //shadow
-					if (!(font->shadowGlyph[0].flags & PGF_CACHED))
+					if (draw_shadow && font->shadowGlyph && font->n_shadows && font->shadowscale)
 					{
-						if (intraFontGetBMP(font, font->glyph[0].shadowID, PGF_SHADOWGLYPH))
-							changed = 1;
+						n_sglyphs++;
+						if (!(font->shadowGlyph[0].flags & PGF_CACHED))
+						{
+							if (intraFontGetBMP(font, font->glyph[0].shadowID, PGF_SHADOWGLYPH))
+								changed = 1;
+						}
 					}
 				}
 			}
 		}
+		texture_changed |= changed;
 		count++;
 	} while (changed && count <= length);
 	if (changed)
@@ -1674,7 +1728,8 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 			}
 
 			//add vertices for shadow
-			if (c_index > last_c_index)
+			if (c_index > last_c_index && draw_shadow && font->shadowGlyph &&
+			    shadowGlyph_ptr < font->n_shadows && font->shadowscale)
 			{
 				Glyph *shadowGlyph = &(font->shadowGlyph[shadowGlyph_ptr]);
 
@@ -1755,6 +1810,8 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 				s_index++;
 				last_c_index = c_index;
 			}
+			else
+				last_c_index = c_index;
 
 			// advance
 			if (font->options & INTRAFONT_WIDTH_FIX)
@@ -1775,21 +1832,56 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 			{
 				unsigned int altOptions = (font->altFont)->options;
 				(font->altFont)->options = altOptions & (PGF_WIDTH_MASK + PGF_CACHE_MASK);
-				width += intraFontPrintColumnUCS2Ex(font->altFont, left + width, top + height, 0.0f, text + i, 1) - (left + width);
+				width += intraFontPrintColumnUCS2ExInternal(font->altFont, left + width, top + height, 0.0f, text + i, 1, shadow_only) - (left + width);
 				(font->altFont)->options = altOptions;
 			}
 		}
 	}
 
 	//finalize and activate texture (if not already active or has been changed)
-	sceKernelDcacheWritebackRange(v, (n_glyphs + n_sglyphs) * sizeof(fontVertex)); //SAKYA, mrneo240
+	int vertex_count = (n_glyphs + n_sglyphs) * (font->isRotated ? 6 : 2);
+	for (i = 0; i < vertex_count; i++)
+		v[i].z = 0.0f;
+	sceKernelDcacheWritebackRange(v, vertex_count * sizeof(fontVertex));
+	if (texture_changed)
+		sceKernelDcacheWritebackRange(font->texture, font->texWidth * font->texHeight / 2);
 	if (!(font->options & INTRAFONT_ACTIVE))
 		intraFontActivate(font);
+	else if (texture_changed)
+		sceGuTexFlush();
 
 	sceGuDisable(GU_DEPTH_TEST);
-	sceGuDrawArray((font->isRotated ? GU_TRIANGLES : GU_SPRITES), GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, (n_glyphs + n_sglyphs) * (font->isRotated ? 6 : 2), 0, v);
-	if (font->fileType == FILETYPE_BWFON) //draw chars again without shadows for improved readability
-		sceGuDrawArray((font->isRotated ? GU_TRIANGLES : GU_SPRITES), GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n_glyphs * (font->isRotated ? 6 : 2), 0, v + (n_sglyphs * (font->isRotated ? 6 : 2)));
+	if (shadow_only) {
+		static unsigned short __attribute__((aligned(16))) shadow_clut[16] = {
+			0xF000, 0xF111, 0xF222, 0xF333, 0xF444, 0xF555, 0xF666, 0xF777,
+			0xF888, 0xF999, 0xFAAA, 0xFBBB, 0xFCCC, 0xFDDD, 0xFEEE, 0xFFFF
+		};
+		typedef struct { float u, v, x, y, z; } shadowVertex;
+		int vertices = s_index * (font->isRotated ? 6 : 2);
+		if (vertices) {
+			shadowVertex *shadow = sceGuGetMemory(vertices * sizeof(*shadow));
+			for (i = 0; i < vertices; i++) {
+				shadow[i].u = v[i].u;
+				shadow[i].v = v[i].v;
+				shadow[i].x = v[i].x;
+				shadow[i].y = v[i].y;
+				shadow[i].z = 0.0f;
+			}
+			sceKernelDcacheWritebackRange(shadow, vertices * sizeof(*shadow));
+			sceGuClutMode(GU_PSM_4444, 0, 255, 0);
+			sceGuClutLoad(1, shadow_clut);
+			sceGuBlendFunc(GU_REVERSE_SUBTRACT, GU_ONE_MINUS_DST_COLOR, GU_FIX, 0, 0xFFFFFFFF);
+			sceGuDrawArray((font->isRotated ? GU_TRIANGLES : GU_SPRITES),
+				GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D, vertices, 0, shadow);
+			sceGuClutMode(GU_PSM_8888, 0, 255, 0);
+			sceGuClutLoad(2, clut);
+			sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+		}
+	} else {
+		sceGuDrawArray((font->isRotated ? GU_TRIANGLES : GU_SPRITES), GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, (n_glyphs + n_sglyphs) * (font->isRotated ? 6 : 2), 0, v);
+		if (font->fileType == FILETYPE_BWFON)
+			sceGuDrawArray((font->isRotated ? GU_TRIANGLES : GU_SPRITES), GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n_glyphs * (font->isRotated ? 6 : 2), 0, v + (n_sglyphs * (font->isRotated ? 6 : 2)));
+	}
 	sceGuEnable(GU_DEPTH_TEST);
 
 	if (scroll == 1)
@@ -1815,7 +1907,7 @@ struct fontVertex
 };
 
 #define VERTEX_PER_QUAD (6)
-float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column, const cccUCS2 *text, int length)
+static float intraFontPrintColumnUCS2ExInternal(intraFont *font, float x, float y, float column, const cccUCS2 *text, int length, int shadow_only)
 {
 	if (!text || length <= 0 || !font)
 		return x;
@@ -1833,7 +1925,7 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 					return x;
 				for (i = 0; i < length; i++)
 					ucs2_text[i] = (text[i] == '\n') ? ' ' : text[i];
-				x = intraFontPrintColumnUCS2Ex(font, x, y, column, ucs2_text, length);
+				x = intraFontPrintColumnUCS2ExInternal(font, x, y, column, ucs2_text, length, shadow_only);
 				free(ucs2_text);
 				return x;
 			}
@@ -1846,12 +1938,14 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 	#else
 	unsigned int color = font->color, shadowColor = font->shadowColor;
 	#endif
+	int draw_shadow = shadow_only || (shadowColor & 0xFF000000);
 	float glyphscale = font->size;
 	float width = 0.f, height = font->advancey * glyphscale / 4.0f;
 	float left = x, top = y - 2.0f * height;
 	int eol = -1, n_spaces = -1, scroll = 0, textwidth;
 	float fill = 0.f;
 	float xl, xr, yu, yd, ul, ur, vu, vd;
+	fontVertex empty_vertex;
 	fontVertex *v_buffer = NULL;
 	fontVertex *v0, *v1, *v2, *v3, *v4, *v5;
 	fontVertex *s0, *s1, *s2, *s3, *s4, *s5;
@@ -1905,12 +1999,15 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 
 					if (n_glyphs > last_n_glyphs)
 					{
-						/* Only add shadows if they exist */
-						n_sglyphs+= !!font->n_shadows; //shadow
-						if (!(font->shadowGlyph[font->glyph[char_id].shadowID].flags & PGF_CACHED))
+						unsigned short shadow_id = font->glyph[char_id].shadowID;
+						if (draw_shadow && font->shadowGlyph && shadow_id < font->n_shadows && font->shadowscale)
 						{
-							if (intraFontGetBMP(font, font->glyph[char_id].shadowID, PGF_SHADOWGLYPH))
-								changed = 1;
+							n_sglyphs++;
+							if (!(font->shadowGlyph[shadow_id].flags & PGF_CACHED))
+							{
+								if (intraFontGetBMP(font, shadow_id, PGF_SHADOWGLYPH))
+									changed = 1;
+							}
 						}
 						last_n_glyphs = n_glyphs;
 					}
@@ -1923,12 +2020,14 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 						if (intraFontGetBMP(font, char_id, PGF_CHARGLYPH))
 							changed = 1;
 					}
-					/* Only add shadows if they exist */
-					n_sglyphs+= !!font->n_shadows; //shadow
-					if (!(font->shadowGlyph[0].flags & PGF_CACHED))
+					if (draw_shadow && font->shadowGlyph && font->n_shadows && font->shadowscale)
 					{
-						if (intraFontGetBMP(font, font->glyph[0].shadowID, PGF_SHADOWGLYPH))
-							changed = 1;
+						n_sglyphs++;
+						if (!(font->shadowGlyph[0].flags & PGF_CACHED))
+						{
+							if (intraFontGetBMP(font, font->glyph[0].shadowID, PGF_SHADOWGLYPH))
+								changed = 1;
+						}
 					}
 				}
 			}
@@ -1944,15 +2043,17 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 
 	//reserve memory in displaylist (switch between GU_TRIANGLES and GU_SPRITES)
 	if((VERTEX_PER_QUAD * (n_glyphs + n_sglyphs) * sizeof(fontVertex)) > font->v_size){
-		if(font->v){
-			free(font->v);
-		}
-		font->v = (struct fontVertex*)malloc(VERTEX_PER_QUAD * (n_glyphs + n_sglyphs) * sizeof(fontVertex));
-		font->v_size = VERTEX_PER_QUAD * (n_glyphs + n_sglyphs) * sizeof(fontVertex);
+		size_t required = VERTEX_PER_QUAD * (n_glyphs + n_sglyphs) * sizeof(fontVertex);
+		fontVertex *vertices = realloc(font->v, required);
+		if (!vertices)
+			return x;
+		font->v = vertices;
+		font->v_size = required;
 		printf("%s font->v size =\t %d\n", font->filename, font->v_size);
 	} 
-	v_buffer = font->v;
-	memset(v_buffer, 0, VERTEX_PER_QUAD * (n_glyphs + n_sglyphs) * sizeof(fontVertex));
+	v_buffer = font->v ? font->v : &empty_vertex;
+	if (n_glyphs + n_sglyphs)
+		memset(v_buffer, 0, VERTEX_PER_QUAD * (n_glyphs + n_sglyphs) * sizeof(fontVertex));
 
 
 	int s_index = 0;
@@ -2257,7 +2358,8 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 			}
 
 			//add vertices for shadow
-			if (c_index > last_c_index && (shadowGlyph_ptr))
+			if (c_index > last_c_index && draw_shadow && font->shadowGlyph &&
+			    shadowGlyph_ptr < font->n_shadows && font->shadowscale)
 			{
 				
 				Glyph *shadowGlyph = &(font->shadowGlyph[shadowGlyph_ptr]);
@@ -2330,6 +2432,8 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 				s_index++;
 				last_c_index = c_index;
 			}
+			else
+				last_c_index = c_index;
 			
 			// advance
 			if (font->options & INTRAFONT_WIDTH_FIX)
@@ -2351,12 +2455,15 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 				unsigned int altOptions = (font->altFont)->options;
 				(font->altFont)->options = altOptions & (PGF_WIDTH_MASK + PGF_CACHE_MASK);
 				const float adjust = left + width;
-				width += intraFontPrintColumnUCS2Ex(font->altFont, adjust, top + height, 0.0f, text + i, 1)- (adjust);
+				width += intraFontPrintColumnUCS2ExInternal(font->altFont, adjust, top + height, 0.0f, text + i, 1, shadow_only)- (adjust);
 				(font->altFont)->options = altOptions;
 				
 			}
 		}
 	}
+
+	if (shadow_only && !s_index)
+		return left + width;
 
 	//finalize and activate texture (if not already active or has been changed)
 	if (!(font->options & INTRAFONT_ACTIVE))
@@ -2388,8 +2495,8 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 #endif
 	//glInterleavedArrays(GL_T2F_C4UB_V3F, 0, &v[0]);
 
-	glDrawArrays(GL_TRIANGLES, 0, (n_glyphs + n_sglyphs) * VERTEX_PER_QUAD);
-	if (font->fileType == FILETYPE_BWFON) //draw chars again without shadows for improved readability
+	glDrawArrays(GL_TRIANGLES, 0, (shadow_only ? s_index : n_glyphs + n_sglyphs) * VERTEX_PER_QUAD);
+	if (!shadow_only && font->fileType == FILETYPE_BWFON) //draw chars again without shadows for improved readability
 		glDrawArrays(GL_TRIANGLES, (n_sglyphs) * VERTEX_PER_QUAD, (n_glyphs) * VERTEX_PER_QUAD);
 
 	glDisable(GL_SCISSOR_TEST);
@@ -2405,6 +2512,11 @@ float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column
 	return left + width;
 }
 #endif
+
+float intraFontPrintColumnUCS2Ex(intraFont *font, float x, float y, float column, const cccUCS2 *text, int length)
+{
+	return intraFontPrintColumnUCS2ExInternal(font, x, y, column, text, length, 0);
+}
 
 float intraFontMeasureText(intraFont *font, const char *text)
 {
