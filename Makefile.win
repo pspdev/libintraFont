@@ -6,7 +6,7 @@ LDFLAGS =
 
 SRC_DIR = src
 
-OBJS = src/intraFont.o src/libccc.o
+OBJS = src/intraFont.o src/intraFontSJIS.o src/libccc.o
 TARGET_LIB = lib/libintrafont_win.a
 
 all: release
